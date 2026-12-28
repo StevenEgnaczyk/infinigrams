@@ -1,314 +1,180 @@
-import { create } from 'zustand';
-import { NonogramGame, Difficulty, GridSize, ImageProcessingOptions } from '../types/gameTypes';
-import seedrandom from 'seedrandom';
-import { generateValidPuzzle, generateHints } from '../utils/puzzleGenerator';
-import { processImage } from '../utils/imageProcessor';
-import { findNextMove } from '../utils/solverUtils';
+import { create } from 'zustand'
+import seedrandom from 'seedrandom'
+import type { NonogramGame, Difficulty, GridSize } from '../types/gameTypes'
+import {
+  generateValidPuzzle,
+  generateHints,
+  packGrid,
+  unpackGrid,
+} from '../utils/puzzleGenerator'
+import { deduce } from '../utils/solverUtils'
 
+type Cell = boolean | 'x'
 interface GameState {
-  game: NonogramGame | null;
-  difficulty: Difficulty;
-  gridSize: GridSize;
-  showSolution: boolean;
-  isVictory: boolean;
-  startTime: number | null;
-  endTime: number | null;
-  currentSeed: string;
-  generateNewGame: (size: GridSize, difficulty: Difficulty, seed?: string) => void;
-  toggleCell: (row: number, col: number, nextState?: boolean | 'x') => void;
-  toggleShowSolution: () => void;
-  checkSolution: () => void;
-  generateFromImage: (image: File, options: ImageProcessingOptions) => Promise<string>;
-  generateSeedFromImage: (image: File, options: ImageProcessingOptions) => Promise<string>;
-  isAutoSolving: boolean;
-  solveSpeed: number;
-  startAutoSolve: () => void;
-  stopAutoSolve: () => void;
-  setSolveSpeed: (speed: number) => void;
+  game: NonogramGame | null
+  difficulty: Difficulty
+  gridSize: GridSize
+  showSolution: boolean
+  isVictory: boolean
+  assisted: boolean
+  startTime: number | null
+  endTime: number | null
+  currentSeed: string
+  isAutoSolving: boolean
+  solveSpeed: number
+  generateNewGame: (
+    size: GridSize,
+    difficulty: Difficulty,
+    seed?: string,
+  ) => void
+  toggleCell: (row: number, col: number, value: Cell) => void
+  toggleShowSolution: () => void
+  startAutoSolve: () => void
+  setSolveSpeed: (speed: number) => void
+  resetToSetup: () => void
+  restart: () => void
 }
 
-const validatePuzzle = (solution: boolean[][]): boolean => {
-  const rows = solution.length;
-  const cols = solution[0].length;
-  
-  // Check each row and column has at least one filled cell
-  const hasEmptyLine = solution.some(row => row.every(cell => !cell)) ||
-    Array(cols).fill(0).some((_, col) => solution.every(row => !row[col]));
-  
-  if (hasEmptyLine) return false;
-  
-  // Check for isolated cells (cells with no adjacent filled cells)
-  for (let i = 0; i < rows; i++) {
-    for (let j = 0; j < cols; j++) {
-      if (solution[i][j]) {
-        const hasAdjacent = (
-          (i > 0 && solution[i-1][j]) ||
-          (i < rows-1 && solution[i+1][j]) ||
-          (j > 0 && solution[i][j-1]) ||
-          (j < cols-1 && solution[i][j+1])
-        );
-        if (!hasAdjacent) return false;
-      }
-    }
-  }
-  
-  return true;
-};
-
-export const useGameStore = create<GameState>((set, get) => ({
-  game: null,
-  difficulty: 'medium',
-  gridSize: { rows: 5, columns: 5 },
+let timer: ReturnType<typeof setTimeout> | undefined
+const clean = {
+  isAutoSolving: false,
+  assisted: false,
   showSolution: false,
   isVictory: false,
   startTime: null,
   endTime: null,
+}
+const blank = (grid: boolean[][]) => grid.map((row) => row.map(() => false))
+const valid = (n: number, min: number) =>
+  Number.isInteger(n) && n >= min && n <= 20
+
+export function imageSeed(grid: boolean[][]) {
+  return (
+    'img_' +
+    btoa(
+      JSON.stringify({ g: packGrid(grid), s: [grid.length, grid[0].length] }),
+    )
+  )
+}
+
+export const useGameStore = create<GameState>((set, get) => ({
+  ...clean,
+  game: null,
+  difficulty: 'medium',
+  gridSize: { rows: 5, columns: 5 },
   currentSeed: '',
-  isAutoSolving: false,
   solveSpeed: 3,
-  
-  generateNewGame: (size: GridSize, difficulty: Difficulty, seed?: string) => {
-    try {
-      if (seed?.startsWith('img_')) {
-        const encodedData = seed.substring(4);
-        const { g: compactGrid, t: threshold, s: [rows, cols] } = JSON.parse(atob(encodedData));
-        
-        // Convert compact representation back to grid
-        const grid = compactGrid.map(num => 
-          Array(cols).fill(0).map((_, i) => !!(num & Math.pow(2, i % 8)))
-        );
-        
-        const { rowHints, columnHints } = generateHints(grid);
-        
-        const game: NonogramGame = {
-          solution: grid,
-          userGrid: Array(grid.length).fill(0).map(() => Array(grid[0].length).fill(false)),
-          rowHints,
-          columnHints
-        };
-        
-        set({ 
-          game,
-          gridSize: { rows, columns: cols },
-          difficulty: 'custom',
-          isVictory: false,
-          showSolution: false,
-          startTime: null,
-          endTime: null,
-          currentSeed: seed
-        });
-        return;
+  setSolveSpeed: (solveSpeed) => set({ solveSpeed }),
+  resetToSetup: () => {
+    clearTimeout(timer)
+    set({ ...clean, game: null, currentSeed: '' })
+  },
+  restart: () => {
+    clearTimeout(timer)
+    const { game } = get()
+    if (game)
+      set({ ...clean, game: { ...game, userGrid: blank(game.solution) } })
+  },
+  generateNewGame: (size, difficulty, seed) => {
+    let solution: boolean[][]
+    if (seed?.startsWith('img_')) {
+      if (seed.length > 2048) throw Error('Invalid image seed')
+      const {
+        g,
+        s: [rows, cols],
+      } = JSON.parse(atob(seed.slice(4)))
+      if (
+        !valid(rows, 1) ||
+        !valid(cols, 1) ||
+        !Array.isArray(g) ||
+        g.length !== rows ||
+        !g.every((n) => Number.isInteger(n) && n >= 0 && n < 2 ** cols) ||
+        !g.some(Boolean)
+      )
+        throw Error('Invalid image seed')
+      solution = unpackGrid(g, cols)
+    } else {
+      const match = seed?.match(/^ig1:(\d+)x(\d+):(easy|medium|hard):(.+)$/)
+      if (match) {
+        size = { rows: Number(match[1]), columns: Number(match[2]) }
+        difficulty = match[3] as Difficulty
+        seed = match[4]
       }
-
-      // Regular random puzzle generation
-      const newSeed = seed || Math.random().toString(36).substring(7);
-      const rng = seedrandom(newSeed);
-      const fillProbability = difficulty === 'easy' ? 0.7 : 
-                            difficulty === 'medium' ? 0.5 : 0.3;
-      
-      const solution = generateValidPuzzle(size, fillProbability, rng);
-      const { rowHints, columnHints } = generateHints(solution);
-      
-      const game: NonogramGame = {
-        solution,
-        userGrid: Array(size.rows).fill(0).map(() => 
-          Array(size.columns).fill(false)
-        ),
-        rowHints,
-        columnHints
-      };
-      
-      set({ 
-        game,
-        gridSize: size,
-        difficulty,
-        isVictory: false,
-        showSolution: false,
-        startTime: null,
-        endTime: null,
-        currentSeed: newSeed
-      });
-    } catch (error) {
-      console.error('Failed to generate game from seed:', error);
-      const fallbackSeed = Math.random().toString(36).substring(7);
-      get().generateNewGame(size, difficulty, fallbackSeed);
+      if (!valid(size.rows, 5) || !valid(size.columns, 5))
+        throw Error('Invalid size')
+      const key = seed || Math.random().toString(36).slice(2, 10)
+      const density =
+        difficulty === 'easy' ? 0.7 : difficulty === 'medium' ? 0.5 : 0.3
+      solution = generateValidPuzzle(size, density, seedrandom(key))
+      seed = ['ig1', size.rows + 'x' + size.columns, difficulty, key].join(':')
+      set({ gridSize: size, difficulty })
     }
+    clearTimeout(timer)
+    set({
+      ...clean,
+      currentSeed: seed,
+      game: { solution, userGrid: blank(solution), ...generateHints(solution) },
+    })
   },
-
-  toggleCell: (row: number, col: number, nextState?: boolean | 'x') => {
-    set(state => {
-      if (!state.game) return state;
-      
-      const startTime = state.startTime || Date.now();
-      const newUserGrid = state.game.userGrid.map((r, rowIndex) =>
-        rowIndex === row
-          ? r.map((cell, colIndex) => {
-              if (colIndex !== col) return cell;
-              if (nextState !== undefined) return nextState;
-              return cell === false ? true : cell === true ? 'x' : false;
-            })
-          : r
-      );
-
-      return {
-        ...state,
-        startTime,
-        game: { ...state.game, userGrid: newUserGrid }
-      };
-    });
-    get().checkSolution();
+  toggleCell: (row, col, value) => {
+    const { game, isVictory, showSolution, startTime, isAutoSolving } = get()
+    if (!game || isVictory || showSolution || game.userGrid[row][col] === value)
+      return
+    const userGrid = game.userGrid.slice()
+    userGrid[row] = userGrid[row].slice()
+    userGrid[row][col] = value
+    // Photo puzzles may have multiple valid answers. Judge the actual clues.
+    const hints = generateHints(
+      userGrid.map((r) => r.map((cell) => cell === true)),
+    )
+    const won =
+      JSON.stringify(hints.rowHints) === JSON.stringify(game.rowHints) &&
+      JSON.stringify(hints.columnHints) === JSON.stringify(game.columnHints)
+    const now = Date.now()
+    set({
+      game: { ...game, userGrid },
+      startTime: startTime ?? now,
+      isVictory: won,
+      isAutoSolving: isAutoSolving && !won,
+      endTime: won ? now : null,
+    })
   },
-
   toggleShowSolution: () => {
-    set(state => {
-      const newShowSolution = !state.showSolution;
-      return {
-        ...state,
-        showSolution: newShowSolution,
-        isVictory: newShowSolution ? true : state.isVictory,
-        endTime: newShowSolution && !state.endTime ? Date.now() : state.endTime,
-        game: state.game ? {
-          ...state.game,
-          userGrid: newShowSolution 
-            ? state.game.solution.map(row => row.map(cell => cell ? true : false))
-            : state.game.userGrid
-        } : null
-      };
-    });
+    clearTimeout(timer)
+    set((s) => ({ showSolution: !s.showSolution, isAutoSolving: false }))
   },
-
-  checkSolution: () => {
-    set(state => {
-      if (!state.game) return state;
-
-      const isCorrect = state.game.solution.every((row, i) =>
-        row.every((cell, j) => 
-          (cell && state.game!.userGrid[i][j] === true) ||
-          (!cell && state.game!.userGrid[i][j] !== true)
-        )
-      );
-
-      if (isCorrect && !state.isVictory) {
-        return {
-          ...state,
-          isVictory: true,
-          endTime: Date.now()
-        };
-      }
-
-      return state;
-    });
-  },
-
-  generateSeedFromImage: async (image: File, options: ImageProcessingOptions): Promise<string> => {
-    try {
-      const grid = await processImage(image, options);
-      // Convert grid to more compact representation
-      const compactGrid = grid.map(row => 
-        row.reduce((acc, cell, i) => acc + (cell ? Math.pow(2, i % 8) : 0), 0)
-      );
-      
-      const seedData = {
-        g: compactGrid,
-        t: options.threshold,
-        s: [options.maxSize.rows, options.maxSize.columns]
-      };
-      
-      const seed = `img_${btoa(JSON.stringify(seedData))}`;
-      return seed;
-    } catch (error) {
-      console.error('Failed to generate seed:', error);
-      throw error;
-    }
-  },
-
-  generateFromImage: async (image: File, options: ImageProcessingOptions) => {
-    try {
-      const grid = await processImage(image, options);
-      const { rowHints, columnHints } = generateHints(grid);
-      
-      const size: GridSize = {
-        rows: grid.length,
-        columns: grid[0].length
-      };
-      
-      const imageSeed = await get().generateSeedFromImage(image, options);
-      
-      const game: NonogramGame = {
-        solution: grid,
-        userGrid: Array(size.rows).fill(0).map(() => 
-          Array(size.columns).fill(false)
-        ),
-        rowHints,
-        columnHints
-      };
-      
-      set({ 
-        game,
-        gridSize: size,
-        difficulty: 'custom',
-        isVictory: false,
-        showSolution: false,
-        startTime: null,
-        endTime: null,
-        currentSeed: imageSeed
-      });
-      
-      return imageSeed;
-    } catch (error) {
-      console.error('Failed to process image:', error);
-      throw error;
-    }
-  },
-
-  setSolveSpeed: (speed: number) => {
-    set({ solveSpeed: speed });
-  },
-
   startAutoSolve: () => {
-    const state = get();
-    if (!state.game || state.showSolution || state.isVictory) return;
-
-    // Toggle solving state
-    set(state => ({ isAutoSolving: !state.isAutoSolving }));
-    
-    if (!get().isAutoSolving) return; // If we just turned it off, return
-
-    // Start with zoomed out view
-    set(state => ({
-      ...state,
-      isZoomedOut: true
-    }));
-
-    // Start the solving process
-    const solveStep = async () => {
-      const currentState = get();
-      if (!currentState.isAutoSolving || !currentState.game) return;
-
-      // Find the next move
-      const move = findNextMove(currentState.game);
+    clearTimeout(timer)
+    const { game, isAutoSolving, isVictory, showSolution } = get()
+    if (!game || isVictory || showSolution) return
+    if (isAutoSolving) {
+      set({ isAutoSolving: false })
+      return
+    }
+    const { moves, grid } = deduce(game)
+    // A photo can require guessing. Finish ambiguous cells from that photo.
+    grid.forEach((line, row) =>
+      line.forEach((v, col) => {
+        if (!v) moves.push({ row, col, value: game.solution[row][col] || 'x' })
+      }),
+    )
+    const queue = moves.filter(
+      ({ row, col, value }) =>
+        (game.userGrid[row][col] === true) !== (value === true),
+    )
+    set({ isAutoSolving: true, assisted: true })
+    const advance = () => {
+      if (!get().isAutoSolving) return
+      const move = queue.shift()
       if (!move) {
-        // No more moves found, stop solving
-        get().stopAutoSolve();
-        return;
+        set({ isAutoSolving: false })
+        return
       }
-
-      // Apply the move with a delay based on speed setting
-      const baseDelay = 1000;
-      const delay = baseDelay / (currentState.solveSpeed * 2);
-      await new Promise(resolve => setTimeout(resolve, delay));
-      
-      if (get().isAutoSolving) { // Check if we're still solving
-        get().toggleCell(move.row, move.col, move.value);
-        // Schedule next move
-        solveStep();
-      }
-    };
-
-    solveStep();
+      timer = setTimeout(() => {
+        get().toggleCell(move.row, move.col, move.value)
+        advance()
+      }, 360 / get().solveSpeed)
+    }
+    advance()
   },
-
-  stopAutoSolve: () => {
-    set({ isAutoSolving: false });
-  },
-})); 
+}))
