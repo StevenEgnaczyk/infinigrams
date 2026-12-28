@@ -11,7 +11,7 @@ const App = (): ReactElement => {
     showSolution,
     startTime,
     endTime,
-    toggleCell,
+    restart,
     toggleShowSolution,
     solveSpeed,
     setSolveSpeed,
@@ -29,21 +29,19 @@ const App = (): ReactElement => {
     return () => window.clearInterval(id)
   }, [startTime, endTime])
 
-  const elapsedMs = startTime
-    ? (endTime ?? now) - startTime
-    : 0
+  const elapsedMs = startTime ? (endTime ?? now) - startTime : 0
 
   return (
     <div className="min-h-screen bg-game-background">
       {!game ? (
         <GameSetup />
       ) : (
-        <div className="h-screen flex flex-col">
-          <header className="flex items-center justify-between gap-2 px-4 py-2 bg-white shadow-md">
+        <div className="h-dvh flex flex-col">
+          <header className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-white shadow-md">
             <button
               type="button"
               onClick={resetToSetup}
-              className="px-4 py-2 text-game-primary hover:bg-gray-100 rounded-lg transition-colors"
+              className="px-2 py-2 text-game-primary hover:bg-gray-100 rounded-lg transition-colors"
             >
               ← Back
             </button>
@@ -51,6 +49,9 @@ const App = (): ReactElement => {
               {formatTime(elapsedMs)}
             </div>
             <div className="flex items-center gap-2 flex-wrap justify-end">
+              <button onClick={restart} className="p-2">
+                Restart
+              </button>
               {isAutoSolving && (
                 <div className="flex items-center gap-2">
                   <label
@@ -72,15 +73,16 @@ const App = (): ReactElement => {
               )}
               <button
                 type="button"
+                disabled={isVictory}
                 onClick={toggleShowSolution}
-                className="px-4 py-2 text-game-accent hover:bg-gray-100 rounded-lg transition-colors"
+                className="px-2 py-2 text-game-accent hover:bg-gray-100 rounded-lg transition-colors"
               >
                 {showSolution ? 'Hide Solution' : 'Reveal Solution'}
               </button>
               <button
                 type="button"
                 onClick={startAutoSolve}
-                className="px-4 py-2 text-game-secondary hover:bg-gray-100 rounded-lg transition-colors disabled:opacity-50"
+                className="px-2 py-2 text-game-secondary hover:bg-gray-100 rounded-lg transition-colors disabled:opacity-50"
                 disabled={showSolution || isVictory}
               >
                 {isAutoSolving ? 'Stop Solving' : 'Auto Solve'}
@@ -88,16 +90,7 @@ const App = (): ReactElement => {
             </div>
           </header>
 
-          <main className="flex-1 relative overflow-hidden pt-8">
-            <GameBoard
-              game={game}
-              onCellClick={toggleCell}
-              isVictory={isVictory}
-              showSolution={showSolution}
-              startTime={startTime}
-              endTime={endTime}
-            />
-          </main>
+          <GameBoard />
         </div>
       )}
     </div>

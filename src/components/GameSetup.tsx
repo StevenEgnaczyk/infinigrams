@@ -11,13 +11,13 @@ export const GameSetup = (): ReactElement => {
   const [error, setError] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'random' | 'photo'>('random')
 
-  const isSeedEntered = seed.length > 0
+  const isSeedEntered = /^(img_|ig1:)/.test(seed.trim())
 
   const handleGenerate = () => {
     setIsGenerating(true)
     setError(null)
     try {
-      generateNewGame(gridSize, difficulty, seed || undefined)
+      generateNewGame(gridSize, difficulty, seed.trim() || undefined)
     } catch {
       setError('Could not load that seed. Check it and try again.')
     } finally {
@@ -40,9 +40,7 @@ export const GameSetup = (): ReactElement => {
             <button
               type="button"
               className={`px-4 py-2 ${
-                activeTab === 'random'
-                  ? 'border-b-2 border-game-secondary'
-                  : ''
+                activeTab === 'random' ? 'border-b-2 border-game-secondary' : ''
               }`}
               onClick={() => setActiveTab('random')}
             >
@@ -51,9 +49,7 @@ export const GameSetup = (): ReactElement => {
             <button
               type="button"
               className={`px-4 py-2 ${
-                activeTab === 'photo'
-                  ? 'border-b-2 border-game-secondary'
-                  : ''
+                activeTab === 'photo' ? 'border-b-2 border-game-secondary' : ''
               }`}
               onClick={() => setActiveTab('photo')}
             >
@@ -63,8 +59,15 @@ export const GameSetup = (): ReactElement => {
         </div>
 
         {activeTab === 'random' ? (
-          <div className="space-y-4">
-            <section
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              handleGenerate()
+            }}
+          >
+            <fieldset
+              disabled={isSeedEntered}
               className={`space-y-2 ${
                 isSeedEntered ? 'opacity-50 pointer-events-none' : ''
               }`}
@@ -78,9 +81,10 @@ export const GameSetup = (): ReactElement => {
                   useGameStore.setState({ gridSize: size })
                 }
               />
-            </section>
+            </fieldset>
 
-            <section
+            <fieldset
+              disabled={isSeedEntered}
               className={`space-y-2 ${
                 isSeedEntered ? 'opacity-50 pointer-events-none' : ''
               }`}
@@ -94,12 +98,14 @@ export const GameSetup = (): ReactElement => {
                   useGameStore.setState({ difficulty: diff })
                 }
               />
-            </section>
+            </fieldset>
 
             <input
               type="text"
               value={seed}
               onChange={(e) => setSeed(e.target.value)}
+              aria-label="Seed"
+              maxLength={2048}
               placeholder="Enter seed (optional)"
               className="w-full px-3 py-2 border border-gray-300 rounded-lg"
             />
@@ -107,15 +113,14 @@ export const GameSetup = (): ReactElement => {
             {error && <p className="text-sm text-game-accent">{error}</p>}
 
             <button
-              type="button"
-              onClick={handleGenerate}
+              type="submit"
               disabled={isGenerating}
               className="w-full py-3 bg-game-secondary text-white rounded-lg
                        hover:bg-game-secondary/90 transition-colors disabled:opacity-50"
             >
               {isGenerating ? 'Generating...' : 'Generate Puzzle'}
             </button>
-          </div>
+          </form>
         ) : (
           <PhotoUploader />
         )}

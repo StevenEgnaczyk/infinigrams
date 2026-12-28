@@ -2,7 +2,7 @@ import { ImageProcessingOptions } from '../types/gameTypes'
 
 export const processImage = async (
   image: File,
-  options: ImageProcessingOptions
+  options: ImageProcessingOptions,
 ): Promise<boolean[][]> => {
   return new Promise((resolve, reject) => {
     const img = new Image()
@@ -27,16 +27,13 @@ export const processImage = async (
 
 const convertImageToGrid = (
   img: HTMLImageElement,
-  { threshold, maxSize }: ImageProcessingOptions
+  { threshold, maxSize }: ImageProcessingOptions,
 ): boolean[][] => {
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   if (!ctx) throw new Error('Failed to get canvas context')
 
-  const scale = Math.min(
-    maxSize.columns / img.width,
-    maxSize.rows / img.height
-  )
+  const scale = Math.min(maxSize.columns / img.width, maxSize.rows / img.height)
   const width = Math.max(1, Math.round(img.width * scale))
   const height = Math.max(1, Math.round(img.height * scale))
 
@@ -45,11 +42,13 @@ const convertImageToGrid = (
 
   ctx.imageSmoothingEnabled = true
   ctx.imageSmoothingQuality = 'high'
+  ctx.fillStyle = 'white'
+  ctx.fillRect(0, 0, width, height)
   ctx.drawImage(img, 0, 0, width, height)
 
   const { data } = ctx.getImageData(0, 0, width, height)
   const grid: boolean[][] = Array.from({ length: height }, () =>
-    Array.from({ length: width }, () => false)
+    Array.from({ length: width }, () => false),
   )
 
   for (let y = 0; y < height; y++) {

@@ -6,20 +6,17 @@ interface SizeSelectorProps {
   onSizeChange: (size: GridSize) => void
 }
 
-const clamp = (value: number, min: number, max: number) =>
-  Math.min(max, Math.max(min, value))
-
 export const SizeSelector = ({
   currentSize,
   onSizeChange,
 }: SizeSelectorProps): ReactElement => {
   const handleChange =
     (key: keyof GridSize) => (e: ChangeEvent<HTMLInputElement>) => {
-      const parsed = parseInt(e.target.value, 10)
-      if (Number.isNaN(parsed)) return
+      const parsed = e.target.valueAsNumber
+      if (!e.target.validity.valid) return
       onSizeChange({
         ...currentSize,
-        [key]: clamp(parsed, 5, 20),
+        [key]: parsed,
       })
     }
 
@@ -37,7 +34,8 @@ export const SizeSelector = ({
           id="rows"
           min={5}
           max={20}
-          value={currentSize.rows}
+          required
+          defaultValue={currentSize.rows}
           onChange={handleChange('rows')}
           className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm 
                    focus:outline-none focus:ring-2 focus:ring-game-secondary focus:border-transparent"
@@ -55,7 +53,8 @@ export const SizeSelector = ({
           id="columns"
           min={5}
           max={20}
-          value={currentSize.columns}
+          required
+          defaultValue={currentSize.columns}
           onChange={handleChange('columns')}
           className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm 
                    focus:outline-none focus:ring-2 focus:ring-game-secondary focus:border-transparent"

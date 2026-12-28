@@ -1,53 +1,55 @@
-import { useState, useEffect, useMemo, type ReactElement, type ChangeEvent } from 'react'
-import { useGameStore } from '../stores/gameStore'
+import { useState, useEffect, type ReactElement, type ChangeEvent } from 'react'
+import { imageSeed, useGameStore } from '../stores/gameStore'
 import { type ImageProcessingOptions } from '../types/gameTypes'
 import { processImage } from '../utils/imageProcessor'
-import { debounce } from '../utils/debounce'
 
 export const PhotoUploader = (): ReactElement => {
   const [threshold, setThreshold] = useState(128)
   const [maxSize, setMaxSize] = useState({ rows: 15, columns: 15 })
-  const [isGenerating, setIsGenerating] = useState(false)
+
   const [selectedImage, setSelectedImage] = useState<File | null>(null)
   const [imagePreviewUrl, setImagePreviewUrl] = useState('')
   const [previewGrid, setPreviewGrid] = useState<boolean[][] | null>(null)
   const [generatedSeed, setGeneratedSeed] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const generateFromImage = useGameStore((state) => state.generateFromImage)
-  const generateSeedFromImage = useGameStore(
-    (state) => state.generateSeedFromImage
-  )
-
-  const debouncedUpdatePreview = useMemo(
-    () =>
-      debounce(async (image: File, options: ImageProcessingOptions) => {
-        try {
-          const grid = await processImage(image, options)
-          setPreviewGrid(grid)
-          setError(null)
-        } catch (err) {
-          console.error('Failed to generate preview:', err)
-          setError('Failed to process that image.')
-        }
-      }, 150),
-    []
-  )
-
+  const generateNewGame = useGameStore((s) => s.generateNewGame)
   useEffect(() => {
+    setGeneratedSeed(null)
+    setPreviewGrid(null)
+    setError(null)
     if (!selectedImage) return
-
-    const imageUrl = URL.createObjectURL(selectedImage)
-    setImagePreviewUrl(imageUrl)
-
-    const options: ImageProcessingOptions = { threshold, maxSize }
-    debouncedUpdatePreview(selectedImage, options)
-
-    return () => {
-      URL.revokeObjectURL(imageUrl)
-      debouncedUpdatePreview.cancel()
+    if (
+      ![maxSize.rows, maxSize.columns].every(
+        (n) => Number.isInteger(n) && n >= 5 && n <= 20,
+      )
+    ) {
+      setError('Choose whole numbers from 5 to 20.')
+      return
     }
-  }, [threshold, maxSize, selectedImage, debouncedUpdatePreview])
+    let active = true
+    const url = URL.createObjectURL(selectedImage)
+    setImagePreviewUrl(url)
+    const options: ImageProcessingOptions = { threshold, maxSize }
+    const id = setTimeout(async () => {
+      try {
+        const grid = await processImage(selectedImage, options)
+        if (!active) return
+        if (!grid.some((row) => row.includes(true)))
+          setError(
+            'No filled cells. Raise the threshold or choose another photo.',
+          )
+        else setPreviewGrid(grid)
+      } catch {
+        if (active) setError('Could not read this image. Try a PNG or JPEG.')
+      }
+    }, 150)
+    return () => {
+      active = false
+      clearTimeout(id)
+      URL.revokeObjectURL(url)
+    }
+  }, [selectedImage, maxSize, threshold])
 
   const handleImageUpload = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -55,35 +57,6 @@ export const PhotoUploader = (): ReactElement => {
     setSelectedImage(file)
     setGeneratedSeed(null)
     setPreviewGrid(null)
-  }
-
-  const handleGenerate = async () => {
-    if (!selectedImage) return
-    setIsGenerating(true)
-    setError(null)
-    try {
-      await generateFromImage(selectedImage, { threshold, maxSize })
-    } catch (err) {
-      console.error('Failed to process image:', err)
-      setError('Failed to create puzzle from that image.')
-    } finally {
-      setIsGenerating(false)
-    }
-  }
-
-  const handleGenerateSeed = async () => {
-    if (!selectedImage) return
-    setError(null)
-    try {
-      const seed = await generateSeedFromImage(selectedImage, {
-        threshold,
-        maxSize,
-      })
-      setGeneratedSeed(seed)
-    } catch (err) {
-      console.error('Failed to generate seed:', err)
-      setError('Failed to generate a seed for that image.')
-    }
   }
 
   return (
@@ -115,7 +88,7 @@ export const PhotoUploader = (): ReactElement => {
             type="number"
             min="5"
             max="20"
-            value={maxSize.rows}
+            value={maxSize.rows || ''}
             onChange={(e) =>
               setMaxSize({ ...maxSize, rows: Number(e.target.value) })
             }
@@ -127,7 +100,7 @@ export const PhotoUploader = (): ReactElement => {
             type="number"
             min="5"
             max="20"
-            value={maxSize.columns}
+            value={maxSize.columns || ''}
             onChange={(e) =>
               setMaxSize({ ...maxSize, columns: Number(e.target.value) })
             }
@@ -176,7 +149,7 @@ export const PhotoUploader = (): ReactElement => {
                 className="grid gap-px bg-gray-200"
                 style={{
                   gridTemplateColumns: `repeat(${previewGrid[0].length}, 1fr)`,
-                  aspectRatio: '1',
+                  aspectRatio: previewGrid[0].length / previewGrid.length,
                 }}
               >
                 {previewGrid.map((row, i) =>
@@ -185,7 +158,7 @@ export const PhotoUploader = (): ReactElement => {
                       key={`${i}-${j}`}
                       className={cell ? 'bg-black' : 'bg-white'}
                     />
-                  ))
+                  )),
                 )}
               </div>
             </div>
@@ -194,17 +167,18 @@ export const PhotoUploader = (): ReactElement => {
           <div className="flex gap-4">
             <button
               type="button"
-              onClick={handleGenerate}
-              disabled={isGenerating}
+              onClick={() =>
+                generateNewGame(maxSize, 'custom', imageSeed(previewGrid))
+              }
               className="flex-1 py-3 bg-game-secondary text-white rounded-lg
                        hover:bg-game-secondary/90 transition-colors disabled:opacity-50"
             >
-              {isGenerating ? 'Creating Puzzle...' : 'Create Puzzle'}
+              Create Puzzle
             </button>
 
             <button
               type="button"
-              onClick={handleGenerateSeed}
+              onClick={() => setGeneratedSeed(imageSeed(previewGrid))}
               className="flex-1 py-3 bg-game-primary text-white rounded-lg
                        hover:bg-game-primary/90 transition-colors"
             >

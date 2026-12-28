@@ -5,8 +5,8 @@ export default {
     extend: {
       colors: {
         'game-primary': '#2C3E50',
-        'game-secondary': '#3498DB',
-        'game-accent': '#E74C3C',
+        'game-secondary': '#096c9b',
+        'game-accent': '#b12d22',
         'game-background': '#ECF0F1',
         'game-surface': '#FFFFFF',
       },

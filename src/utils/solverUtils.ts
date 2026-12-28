@@ -1,165 +1,58 @@
-import { NonogramGame } from '../types/gameTypes'
+import type { NonogramGame } from '../types/gameTypes'
 
-interface SolveMove {
-  row: number
-  col: number
-  value: boolean | 'x'
-  confidence: number
-  reason: string
+// Intersect all legal placements of the ordered runs, including their separators.
+// Boards are capped at 20 columns/rows, so one bit per cell fits in a JS integer.
+export function possibilities(length: number, runs: number[]): number[] {
+  if (!runs[0]) return [0]
+  const masks: number[] = []
+  function visit(index: number, start: number, mask: number) {
+    if (index === runs.length) {
+      masks.push(mask)
+      return
+    }
+    const size = runs[index]
+    const remaining = runs.slice(index + 1).reduce((n, r) => n + r + 1, 0)
+    for (let at = start; at + size + remaining <= length; at++) {
+      visit(index + 1, at + size + 1, mask | (((1 << size) - 1) << at))
+    }
+  }
+  visit(0, 0, 0)
+  return masks
 }
 
-function validateLineAgainstHints(
-  line: (boolean | 'x')[],
-  hints: number[]
-): boolean {
-  const currentBlocks: number[] = []
-  let currentBlock = 0
-
-  for (let i = 0; i < line.length; i++) {
-    if (line[i] === true) {
-      currentBlock++
-    } else if (currentBlock > 0) {
-      currentBlocks.push(currentBlock)
-      currentBlock = 0
-    }
-  }
-  if (currentBlock > 0) {
-    currentBlocks.push(currentBlock)
-  }
-
-  for (let i = 0; i < currentBlocks.length; i++) {
-    if (i >= hints.length || currentBlocks[i] > hints[i]) {
-      return false
-    }
-  }
-
-  const remainingSpace = line.filter((cell) => cell === false).length
-  const remainingHints = hints.slice(currentBlocks.length)
-  const neededSpace =
-    remainingHints.reduce((sum, hint) => sum + hint, 0) +
-    Math.max(0, remainingHints.length - 1)
-
-  return remainingSpace >= neededSpace
-}
-
-function canPlaceBlock(
-  line: (boolean | 'x')[],
-  start: number,
-  length: number
-): boolean {
-  for (let i = 0; i < length; i++) {
-    if (line[start + i] === 'x') return false
-  }
-  if (start > 0 && line[start - 1] === true) return false
-  if (start + length < line.length && line[start + length] === true) {
-    return false
-  }
-  return true
-}
-
-function analyzeLine(
-  line: (boolean | 'x')[],
-  hints: number[],
-  isRow: boolean,
-  lineIndex: number
-): SolveMove[] {
-  const moves: SolveMove[] = []
-  const lineLength = line.length
-
-  if (hints.length === 1 && hints[0] === 0) {
-    line.forEach((cell, i) => {
-      if (cell === false) {
-        moves.push({
-          row: isRow ? lineIndex : i,
-          col: isRow ? i : lineIndex,
-          value: 'x',
-          confidence: 1,
-          reason: 'Empty line',
-        })
-      }
-    })
-    return moves
-  }
-
-  const possiblePositions = new Array(lineLength).fill(true)
-
-  hints.forEach((blockLength) => {
-    const blockPositions = new Array(lineLength).fill(false)
-
-    for (let start = 0; start <= lineLength - blockLength; start++) {
-      if (!canPlaceBlock(line, start, blockLength)) continue
-
-      const testLine = [...line]
-      for (let i = 0; i < blockLength; i++) {
-        testLine[start + i] = true
-      }
-
-      if (validateLineAgainstHints(testLine, hints)) {
-        for (let i = 0; i < blockLength; i++) {
-          blockPositions[start + i] = true
-        }
-      }
-    }
-
-    for (let i = 0; i < lineLength; i++) {
-      possiblePositions[i] = possiblePositions[i] && blockPositions[i]
-    }
-  })
-
-  possiblePositions.forEach((possible, i) => {
-    if (possible && line[i] === false) {
-      const testLine = [...line]
-      testLine[i] = true
-      if (validateLineAgainstHints(testLine, hints)) {
-        moves.push({
-          row: isRow ? lineIndex : i,
-          col: isRow ? i : lineIndex,
-          value: true,
-          confidence: 1,
-          reason: 'Definite cell',
-        })
-      }
-    }
-  })
-
-  possiblePositions.forEach((possible, i) => {
-    if (!possible && line[i] === false) {
-      const testLine = [...line]
-      testLine[i] = 'x'
-      if (validateLineAgainstHints(testLine, hints)) {
-        moves.push({
-          row: isRow ? lineIndex : i,
-          col: isRow ? i : lineIndex,
-          value: 'x',
-          confidence: 0.8,
-          reason: 'Impossible position',
-        })
-      }
-    }
-  })
-
-  return moves
-}
-
-export function findNextMove(game: NonogramGame): SolveMove | null {
-  const moves: SolveMove[] = []
-
-  game.userGrid.forEach((row, rowIndex) => {
-    moves.push(...analyzeLine(row, game.rowHints[rowIndex], true, rowIndex))
-  })
-
-  for (let colIndex = 0; colIndex < game.userGrid[0].length; colIndex++) {
-    const column = game.userGrid.map((row) => row[colIndex])
-    moves.push(
-      ...analyzeLine(column, game.columnHints[colIndex], false, colIndex)
+type Hints = Pick<NonogramGame, 'rowHints' | 'columnHints'>
+export function deduce({ rowHints, columnHints }: Hints) {
+  const grid = rowHints.map(() => columnHints.map(() => 0))
+  const lines = [...rowHints, ...columnHints].map((runs, index) => {
+    const horizontal = index < rowHints.length
+    const cells = (horizontal ? columnHints : rowHints).map((_, i) =>
+      horizontal ? [index, i] : [i, index - rowHints.length],
     )
-  }
-
-  moves.sort((a, b) => {
-    if (a.value === true && b.value !== true) return -1
-    if (b.value === true && a.value !== true) return 1
-    return b.confidence - a.confidence
+    return { cells, masks: possibilities(cells.length, runs) }
   })
-
-  return moves.length > 0 ? moves[0] : null
+  const moves: { row: number; col: number; value: true | 'x' }[] = []
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const line of lines) {
+      let full = 0,
+        empty = 0
+      line.cells.forEach(([r, c], i) => {
+        if (grid[r][c] === 1) full |= 1 << i
+        if (grid[r][c] === -1) empty |= 1 << i
+      })
+      line.masks = line.masks.filter((m) => (m & full) === full && !(m & empty))
+      if (!line.masks.length) throw Error('Inconsistent puzzle')
+      const always = line.masks.reduce((a, b) => a & b)
+      const sometimes = line.masks.reduce((a, b) => a | b)
+      line.cells.forEach(([row, col], i) => {
+        const bit = 1 << i
+        if (grid[row][col] || (sometimes & bit && !(always & bit))) return
+        grid[row][col] = always & bit ? 1 : -1
+        moves.push({ row, col, value: always & bit ? true : 'x' })
+        changed = true
+      })
+    }
+  }
+  return { grid, moves }
 }

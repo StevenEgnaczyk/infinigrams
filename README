@@ -6,9 +6,9 @@ A React-based Nonogram game (also known as Picross or Paint by Numbers). Fill ce
 
 - Grid sizes from 5×5 to 20×20
 - Easy / Medium / Hard difficulty
-- Drag-to-fill and right-click to mark empty cells (X)
-- Victory wave animation and live timer
-- Seed-based puzzles for sharing
+- Touch and mouse dragging, Pan mode, arrow keys, Space to draw, X to mark
+- Live timer, replay, and a non-destructive solution preview
+- Shareable size and difficulty seeds. New random boards can be solved by line deductions. Photo boards accept any clue-valid answer.
 - Photo-to-nonogram generation with live preview
 
 ## Getting Started
