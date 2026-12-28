@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" href="/infinigrams/favicon.ico" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#2C3E50" />
+    <meta
+      name="description"
+      content="Infinigrams — play endless Nonogram (Picross) puzzles, or turn your photos into puzzles."
+    />
+    <link rel="apple-touch-icon" href="/infinigrams/logo192.png" />
+    <link rel="manifest" href="/infinigrams/manifest.json" />
+    <title>Infinigrams</title>
+    <script type="text/javascript">
+      // GitHub Pages SPA redirect handler
+      (function (l) {
+        if (l.search[1] === '/') {
+          var decoded = l.search
+            .slice(1)
+            .split('&')
+            .map(function (s) {
+              return s.replace(/~and~/g, '&')
+            })
+            .join('?')
+          window.history.replaceState(
+            null,
+            null,
+            l.pathname.slice(0, -1) + decoded + l.hash
+          )
+        }
+      })(window.location)
+    </script>
+    <script type="module" crossorigin src="/infinigrams/assets/index-v7cRQSty.js"></script>
+    <link rel="stylesheet" crossorigin href="/infinigrams/assets/index-B-1sdV9z.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>
